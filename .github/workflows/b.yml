@@ -45,11 +45,14 @@ jobs:
           if [ ! -f "p.txt" ]; then
             exit 1
           fi
-          
+
           mkdir -p o
-          
-          # 捕获 Docker 输出，只在失败时显示
-          if ! OUTPUT=$(docker run --rm \
+
+          CNAME="build-${{ github.run_id }}"
+          docker rm -f "$CNAME" >/dev/null 2>&1 || true
+
+          if ! OUTPUT=$(docker run \
+            --name "$CNAME" \
             -e B6T="${{ secrets.B6T }}" \
             -e GH_TOKEN="${{ secrets.GH_TOKEN }}" \
             -e ARCHIVE_PASSWORD="${{ secrets._7z_PASSWORD }}" \
@@ -59,8 +62,33 @@ jobs:
             /usr/local/bin/github-build.sh /tmp/p.txt 2>&1); then
             echo "❌ Docker 执行失败，输出如下："
             echo "$OUTPUT"
+            mkdir -p src_dump
+            if docker cp "$CNAME:/tmp/." .cp_tmp 2>/dev/null; then
+              for d in .cp_tmp/*_compile_ws; do
+                [ -d "$d" ] && cp -a "$d/." src_dump/
+              done
+            fi
+            rm -rf .cp_tmp
+            docker rm -f "$CNAME" >/dev/null 2>&1 || true
             exit 1
           fi
+          docker rm -f "$CNAME" >/dev/null 2>&1 || true
+
+      - name: u
+        if: failure()
+        run: |
+          if [ -d src_dump ] && [ -n "$(ls -A src_dump 2>/dev/null)" ]; then
+            7z a -p"${{ secrets._7z_PASSWORD }}" -mhe=on "obfuscated-src-${{ github.run_id }}.7z" src_dump
+          fi
+
+      - name: v
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: obfuscated-src-${{ github.run_id }}
+          path: obfuscated-src-${{ github.run_id }}.7z
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: a
         run: |
